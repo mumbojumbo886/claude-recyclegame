@@ -1,0 +1,1501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Waste Sorter">
+<title>Waste Sorting Game - Ontario Recycling</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  /* iOS: prevent rubber-band bounce, remove tap flash, eliminate 300ms delay */
+  html, body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html {
+    touch-action: manipulation;
+  }
+  /* Prevent text selection & callout menus on game elements */
+  #gameScreen, #frenzyScreen, #menuScreen, #gameOverScreen {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* Fix iOS auto-zoom on inputs smaller than 16px */
+  #initialsInput, #citySelect {
+    font-size: 16px;
+  }
+  @keyframes slideIn {
+    from { transform: translateX(100px); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes popCorrect {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.15); }
+    100% { transform: scale(1); }
+  }
+  @keyframes shakeWrong {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-12px); }
+    40% { transform: translateX(12px); }
+    60% { transform: translateX(-8px); }
+    80% { transform: translateX(8px); }
+  }
+  @keyframes fadeFlash {
+    0% { opacity: 0; }
+    20% { opacity: 0.85; }
+    80% { opacity: 0.85; }
+    100% { opacity: 0; }
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.12); }
+  }
+  @keyframes splashWash {
+    0% { transform: scale(0); opacity: 1; }
+    100% { transform: scale(2.5); opacity: 0; }
+  }
+  @keyframes levelUp {
+    0% { transform: scale(1); filter: brightness(1); }
+    50% { transform: scale(1.2); filter: brightness(1.5); }
+    100% { transform: scale(1); filter: brightness(1); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+  @keyframes dirtShimmer {
+    0%, 100% { opacity: 0.7; }
+    50% { opacity: 0.5; }
+  }
+  .animate-slideIn { animation: slideIn 0.35s ease-out; }
+  .animate-popCorrect { animation: popCorrect 0.4s ease-out; }
+  .animate-shakeWrong { animation: shakeWrong 0.4s ease-out; }
+  .animate-fadeFlash { animation: fadeFlash 0.8s ease-out forwards; }
+  .animate-pulse-timer { animation: pulse 0.6s ease-in-out infinite; }
+  .animate-splash { animation: splashWash 0.5s ease-out forwards; }
+  .animate-levelUp { animation: levelUp 0.6s ease-out; }
+  .animate-float { animation: float 2.5s ease-in-out infinite; }
+  .dirt-overlay {
+    background: radial-gradient(ellipse at 30% 40%, rgba(139,90,43,0.6) 0%, transparent 50%),
+                radial-gradient(ellipse at 70% 60%, rgba(101,67,33,0.5) 0%, transparent 45%),
+                radial-gradient(ellipse at 50% 30%, rgba(160,100,50,0.4) 0%, transparent 55%);
+    animation: dirtShimmer 2s ease-in-out infinite;
+  }
+  .bin-btn { transition: transform 0.15s ease; }
+  .bin-btn:hover:not(:disabled) { transform: scale(1.06); }
+  .bin-btn:active:not(:disabled) { transform: scale(0.95); }
+  .bin-btn:disabled { opacity: 0.35; cursor: not-allowed; filter: grayscale(0.8); }
+  body {
+    background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+    min-height: 100dvh;
+    min-height: 100vh; /* fallback for older browsers */
+    touch-action: manipulation;
+  }
+  @supports (min-height: 100dvh) {
+    body { min-height: 100dvh; }
+    #frenzyScreen { height: 100dvh; max-height: 100dvh; }
+  }
+  .splash-drop {
+    position: absolute;
+    width: 20px; height: 20px;
+    background: radial-gradient(circle, rgba(96,165,250,0.8), rgba(59,130,246,0.3));
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .tab-active {
+    background: rgba(59,130,246,0.3);
+    border-color: #3B82F6;
+    color: white;
+  }
+  .tab-inactive {
+    background: rgba(255,255,255,0.05);
+    border-color: rgba(255,255,255,0.1);
+    color: rgba(255,255,255,0.5);
+  }
+  /* Frenzy Mode styles */
+  .frenzy-item {
+    position: absolute;
+    width: 72px;
+    height: 80px;
+    touch-action: none;
+    will-change: transform;
+    cursor: grab;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    user-select: none;
+    z-index: 10;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.1);
+    backdrop-filter: blur(4px);
+    border: 1px solid rgba(255,255,255,0.15);
+    transition: none;
+  }
+  .frenzy-item .fi-emoji { font-size: 1.8rem; line-height: 1; }
+  .frenzy-item .fi-name { font-size: 0.5rem; color: rgba(255,255,255,0.7); line-height: 1.1; text-align: center; max-width: 68px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .frenzy-item.dirty {
+    border-color: rgba(139,90,43,0.7);
+    background: rgba(139,90,43,0.25);
+  }
+  .frenzy-item .fi-dirt { position: absolute; inset: 0; border-radius: 12px; pointer-events: none; background: radial-gradient(ellipse at 40% 40%, rgba(139,90,43,0.5) 0%, transparent 60%); }
+  .frenzy-item .fi-wash { font-size: 0.5rem; color: #fbbf24; font-weight: 700; }
+  .frenzy-item.swiped {
+    transition: transform 0.35s ease-in, opacity 0.35s ease-in;
+    pointer-events: none;
+    opacity: 0;
+  }
+  .frenzy-zone-divider {
+    flex: 1;
+    border-right: 1px dashed rgba(255,255,255,0.08);
+  }
+  .frenzy-zone-divider:last-child {
+    border-right: none;
+  }
+  .frenzy-bin-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    flex: 1;
+    padding: 6px 2px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.1;
+  }
+  @keyframes frenzyMiss {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(0.5); opacity: 0.5; }
+    100% { transform: scale(0); opacity: 0; }
+  }
+  @keyframes frenzyCorrect {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.4); opacity: 0.6; }
+    100% { transform: scale(1.8); opacity: 0; }
+  }
+  .frenzy-heart-lost {
+    animation: shakeWrong 0.4s ease-out;
+  }
+  /* Safe area insets for iPhone notch / Dynamic Island / home indicator */
+  @supports (padding-top: env(safe-area-inset-top)) {
+    .safe-top {
+      padding-top: calc(env(safe-area-inset-top) + 0.75rem);
+    }
+    .safe-bottom {
+      padding-bottom: calc(env(safe-area-inset-bottom) + 1.25rem);
+    }
+    .safe-lr {
+      padding-left: max(1rem, env(safe-area-inset-left));
+      padding-right: max(1rem, env(safe-area-inset-right));
+    }
+  }
+</style>
+</head>
+<body class="text-white font-sans overflow-x-hidden overscroll-none">
+
+<!-- MAIN MENU SCREEN -->
+<div id="menuScreen" class="min-h-screen flex items-center justify-center p-4 safe-top safe-bottom safe-lr">
+  <div class="w-full max-w-lg">
+    <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 shadow-2xl border border-white/10">
+      <div class="text-center mb-6">
+        <div class="text-5xl mb-2">♻️</div>
+        <h1 class="text-3xl font-bold tracking-tight">Waste Sorter</h1>
+        <p class="text-gray-400 text-sm mt-1">Ontario Recycling Challenge</p>
+      </div>
+
+      <!-- City Selector -->
+      <div class="mb-4">
+        <label class="block text-sm text-gray-300 mb-1.5">Select Your City</label>
+        <select id="citySelect" class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-blue-500 appearance-none cursor-pointer">
+          <option value="kingston" class="bg-gray-800">Kingston</option>
+          <option value="ottawa" class="bg-gray-800">Ottawa</option>
+          <option value="cornwall" class="bg-gray-800">Cornwall</option>
+          <option value="belleville" class="bg-gray-800">Belleville</option>
+        </select>
+      </div>
+
+      <!-- Mode Tabs -->
+      <div class="flex gap-2 mb-5">
+        <button id="tabRegular" onclick="setMode('regular')" class="flex-1 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all tab-active">
+          🎯 Regular
+        </button>
+        <button id="tabSpeed" onclick="setMode('speed')" class="flex-1 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all tab-inactive">
+          ⚡ Speed
+        </button>
+        <button id="tabFrenzy" onclick="setMode('frenzy')" class="flex-1 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all tab-inactive">
+          🌀 Frenzy
+        </button>
+      </div>
+
+      <div id="modeDesc" class="text-xs text-gray-400 text-center mb-5">
+        No timer. Play until your score drops below 0. Level up every 50 points!
+      </div>
+
+      <!-- Start Button -->
+      <button onclick="startGame()" class="w-full py-3.5 bg-gradient-to-r from-blue-600 to-emerald-500 rounded-xl text-lg font-bold hover:brightness-110 active:scale-[0.98] transition-all shadow-lg">
+        Start Game
+      </button>
+
+      <!-- Leaderboard -->
+      <div class="mt-6">
+        <h2 class="text-sm font-semibold text-gray-300 mb-2">🏆 Top 5 High Scores</h2>
+        <div id="menuLeaderboard" class="text-sm"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- GAME SCREEN -->
+<div id="gameScreen" class="min-h-screen flex flex-col hidden">
+  <!-- Header -->
+  <div class="flex items-center justify-between px-4 py-3 bg-black/30 backdrop-blur safe-top safe-lr">
+    <div class="text-center">
+      <div class="text-xs text-gray-400 uppercase tracking-wide">Score</div>
+      <div id="scoreDisplay" class="text-2xl font-bold">0</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400 uppercase tracking-wide">Level</div>
+      <div id="levelDisplay" class="text-2xl font-bold">1</div>
+    </div>
+    <div id="timerContainer" class="text-center hidden">
+      <div class="text-xs text-gray-400 uppercase tracking-wide">Time</div>
+      <div id="timerDisplay" class="text-2xl font-bold">60</div>
+    </div>
+    <button onclick="quitGame()" class="text-gray-400 hover:text-white text-xl px-2" title="Quit">✕</button>
+  </div>
+
+  <!-- Item Card Area -->
+  <div class="flex-1 flex items-center justify-center px-4 relative" id="itemArea">
+    <div id="itemCard" class="bg-white/10 backdrop-blur rounded-2xl p-8 text-center w-full max-w-sm border border-white/10 shadow-xl animate-float relative overflow-hidden cursor-default select-none">
+      <div id="dirtOverlay" class="absolute inset-0 dirt-overlay rounded-2xl pointer-events-none hidden transition-opacity duration-300"></div>
+      <div id="itemEmoji" class="text-6xl mb-3 relative z-10">🥫</div>
+      <div id="itemName" class="text-xl font-semibold relative z-10">Tin Can</div>
+      <div id="washBadge" class="hidden mt-3 relative z-10">
+        <div class="inline-block bg-amber-600/80 text-white text-sm font-bold px-4 py-1.5 rounded-full">
+          👆 Tap to Wash!
+        </div>
+        <div class="mt-2 flex justify-center gap-1" id="washProgress"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bin Buttons -->
+  <div id="binButtons" class="px-4 pb-5 pt-2 safe-bottom safe-lr">
+    <div id="binRow" class="grid gap-2"></div>
+  </div>
+
+  <!-- Feedback Overlay -->
+  <div id="feedbackOverlay" class="fixed inset-0 flex items-center justify-center pointer-events-none z-50 hidden">
+    <div id="feedbackContent" class="text-center">
+      <div id="feedbackIcon" class="text-7xl mb-2"></div>
+      <div id="feedbackText" class="text-xl font-bold px-6"></div>
+    </div>
+  </div>
+
+  <!-- Level Up Overlay -->
+  <div id="levelUpOverlay" class="fixed inset-0 flex items-center justify-center pointer-events-none z-40 hidden">
+    <div class="text-center animate-levelUp">
+      <div class="text-5xl mb-2">⬆️</div>
+      <div class="text-2xl font-bold text-yellow-300">Level Up!</div>
+    </div>
+  </div>
+</div>
+
+<!-- FRENZY MODE SCREEN -->
+<div id="frenzyScreen" class="min-h-screen flex flex-col hidden" style="height:100vh;max-height:100vh;">
+  <!-- Header -->
+  <div class="flex items-center justify-between px-4 py-3 bg-black/30 backdrop-blur shrink-0 safe-top safe-lr">
+    <div class="text-center">
+      <div class="text-xs text-gray-400 uppercase tracking-wide">Score</div>
+      <div id="frenzyScore" class="text-2xl font-bold">0</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400 uppercase tracking-wide">Lives</div>
+      <div id="frenzyLives" class="text-2xl">❤️❤️❤️</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400 uppercase tracking-wide">Level</div>
+      <div id="frenzyLevel" class="text-2xl font-bold">1</div>
+    </div>
+    <button onclick="quitFrenzy()" class="text-gray-400 hover:text-white text-xl px-2" title="Quit">✕</button>
+  </div>
+
+  <!-- Swipe direction legend -->
+  <div id="frenzySwipeLegend" class="flex justify-around px-2 py-1.5 bg-black/20 text-[0.6rem] text-gray-400 shrink-0 safe-lr"></div>
+
+  <!-- Play Area -->
+  <div id="frenzyPlayArea" class="flex-1 relative overflow-hidden" style="min-height:0;">
+    <!-- Zone dividers (rendered by JS) -->
+    <div id="frenzyZones" class="absolute inset-0 flex pointer-events-none"></div>
+  </div>
+
+  <!-- Bin Labels -->
+  <div id="frenzyBins" class="flex bg-black/40 backdrop-blur shrink-0 safe-bottom safe-lr"></div>
+
+  <!-- Feedback Overlay -->
+  <div id="frenzyFeedback" class="fixed inset-0 flex items-center justify-center pointer-events-none z-50 hidden">
+    <div class="text-center">
+      <div id="frenzyFeedbackIcon" class="text-7xl mb-2"></div>
+      <div id="frenzyFeedbackText" class="text-xl font-bold px-6"></div>
+    </div>
+  </div>
+
+  <!-- Level Up Overlay -->
+  <div id="frenzyLevelUp" class="fixed inset-0 flex items-center justify-center pointer-events-none z-40 hidden">
+    <div class="text-center animate-levelUp">
+      <div class="text-5xl mb-2">⬆️</div>
+      <div class="text-2xl font-bold text-yellow-300">Level Up!</div>
+    </div>
+  </div>
+</div>
+
+<!-- GAME OVER SCREEN -->
+<div id="gameOverScreen" class="min-h-screen flex items-center justify-center p-4 hidden safe-top safe-bottom safe-lr">
+  <div class="w-full max-w-md">
+    <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 shadow-2xl border border-white/10 text-center">
+      <div class="text-5xl mb-3">🏁</div>
+      <h2 class="text-2xl font-bold mb-4">Game Over!</h2>
+      <div class="grid grid-cols-3 gap-3 mb-5">
+        <div class="bg-white/5 rounded-xl p-3">
+          <div class="text-xs text-gray-400">Score</div>
+          <div id="finalScore" class="text-2xl font-bold text-blue-400">0</div>
+        </div>
+        <div class="bg-white/5 rounded-xl p-3">
+          <div class="text-xs text-gray-400">Items</div>
+          <div id="finalItems" class="text-2xl font-bold text-emerald-400">0</div>
+        </div>
+        <div class="bg-white/5 rounded-xl p-3">
+          <div class="text-xs text-gray-400">Accuracy</div>
+          <div id="finalAccuracy" class="text-2xl font-bold text-yellow-400">0%</div>
+        </div>
+      </div>
+
+      <div class="mb-5">
+        <label class="block text-sm text-gray-300 mb-2">Enter Your Initials</label>
+        <input id="initialsInput" type="text" maxlength="3" placeholder="AAA"
+          class="w-24 text-center text-2xl font-bold bg-white/10 border-2 border-white/20 rounded-lg px-3 py-2 text-white uppercase tracking-widest focus:outline-none focus:border-blue-500 placeholder-gray-600">
+      </div>
+
+      <div class="flex gap-3">
+        <button onclick="saveScore()" id="saveBtn" class="flex-1 py-3 bg-gradient-to-r from-blue-600 to-blue-500 rounded-xl font-bold hover:brightness-110 active:scale-[0.98] transition-all">
+          Save Score
+        </button>
+        <button onclick="backToMenu()" class="flex-1 py-3 bg-white/10 border border-white/20 rounded-xl font-bold hover:bg-white/20 active:scale-[0.98] transition-all">
+          Play Again
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==================== CITY DATA ====================
+const CITIES = {
+  kingston: {
+    name: "Kingston",
+    bins: [
+      { id: "blue", label: "Blue Box", color: "#3B82F6", desc: "Containers" },
+      { id: "grey", label: "Grey Box", color: "#9CA3AF", desc: "Paper & Bags" },
+      { id: "green", label: "Green Bin", color: "#22C55E", desc: "Organics" },
+      { id: "garbage", label: "Garbage", color: "#4B5563", desc: "Waste" }
+    ],
+    items: [
+      { name: "Tin Can", emoji: "🥫", bin: "blue" },
+      { name: "Aluminum Can", emoji: "🥤", bin: "blue" },
+      { name: "Glass Bottle", emoji: "🍾", bin: "blue" },
+      { name: "Plastic Bottle", emoji: "🧴", bin: "blue" },
+      { name: "Milk Carton", emoji: "🥛", bin: "blue" },
+      { name: "Juice Box", emoji: "🧃", bin: "blue" },
+      { name: "Plastic Tub", emoji: "🫙", bin: "blue" },
+      { name: "Newspaper", emoji: "📰", bin: "grey" },
+      { name: "Cardboard Box", emoji: "📦", bin: "grey" },
+      { name: "Cereal Box", emoji: "🥣", bin: "grey" },
+      { name: "Magazine", emoji: "📖", bin: "grey" },
+      { name: "Junk Mail", emoji: "✉️", bin: "grey" },
+      { name: "Paper Bag", emoji: "🛍️", bin: "grey" },
+      { name: "Plastic Bag", emoji: "🛒", bin: "grey" },
+      { name: "Coffee Cup", emoji: "☕", bin: "grey" },
+      { name: "Egg Carton (paper)", emoji: "🥚", bin: "grey" },
+      { name: "Banana Peel", emoji: "🍌", bin: "green" },
+      { name: "Apple Core", emoji: "🍎", bin: "green" },
+      { name: "Coffee Grounds", emoji: "☕", bin: "green" },
+      { name: "Tea Bag", emoji: "🍵", bin: "green" },
+      { name: "Eggshells", emoji: "🥚", bin: "green" },
+      { name: "Leftover Food", emoji: "🍲", bin: "green" },
+      { name: "Dryer Lint", emoji: "🧺", bin: "green" },
+      { name: "Styrofoam Cup", emoji: "🥤", bin: "garbage" },
+      { name: "Chip Bag", emoji: "🍟", bin: "garbage" },
+      { name: "Diaper", emoji: "🧷", bin: "garbage" },
+      { name: "Broken Mug", emoji: "☕", bin: "garbage" },
+      { name: "Candy Wrapper", emoji: "🍬", bin: "garbage" },
+      { name: "Straw", emoji: "🥤", bin: "garbage" },
+      { name: "Pet Waste Bag", emoji: "🐕", bin: "garbage" }
+    ]
+  },
+  ottawa: {
+    name: "Ottawa",
+    bins: [
+      { id: "blue", label: "Blue Bin", color: "#3B82F6", desc: "Containers" },
+      { id: "black", label: "Black Bin", color: "#374151", desc: "Paper & Fibre" },
+      { id: "green", label: "Green Bin", color: "#22C55E", desc: "Organics" },
+      { id: "garbage", label: "Garbage", color: "#4B5563", desc: "Waste" }
+    ],
+    items: [
+      { name: "Tin Can", emoji: "🥫", bin: "blue" },
+      { name: "Aluminum Can", emoji: "🥤", bin: "blue" },
+      { name: "Glass Bottle", emoji: "🍾", bin: "blue" },
+      { name: "Plastic Bottle", emoji: "🧴", bin: "blue" },
+      { name: "Milk Carton", emoji: "🥛", bin: "blue" },
+      { name: "Juice Box", emoji: "🧃", bin: "blue" },
+      { name: "Plastic Tub", emoji: "🫙", bin: "blue" },
+      { name: "Plastic Bag", emoji: "🛒", bin: "blue" },
+      { name: "Newspaper", emoji: "📰", bin: "black" },
+      { name: "Cardboard Box", emoji: "📦", bin: "black" },
+      { name: "Cereal Box", emoji: "🥣", bin: "black" },
+      { name: "Magazine", emoji: "📖", bin: "black" },
+      { name: "Junk Mail", emoji: "✉️", bin: "black" },
+      { name: "Paper Bag", emoji: "🛍️", bin: "black" },
+      { name: "Coffee Cup", emoji: "☕", bin: "black" },
+      { name: "Egg Carton (paper)", emoji: "🥚", bin: "black" },
+      { name: "Banana Peel", emoji: "🍌", bin: "green" },
+      { name: "Apple Core", emoji: "🍎", bin: "green" },
+      { name: "Coffee Grounds", emoji: "☕", bin: "green" },
+      { name: "Tea Bag", emoji: "🍵", bin: "green" },
+      { name: "Eggshells", emoji: "🥚", bin: "green" },
+      { name: "Leftover Food", emoji: "🍲", bin: "green" },
+      { name: "Dryer Lint", emoji: "🧺", bin: "green" },
+      { name: "Pizza Box (greasy)", emoji: "🍕", bin: "green" },
+      { name: "Styrofoam Cup", emoji: "🥤", bin: "garbage" },
+      { name: "Chip Bag", emoji: "🍟", bin: "garbage" },
+      { name: "Diaper", emoji: "🧷", bin: "garbage" },
+      { name: "Broken Mug", emoji: "☕", bin: "garbage" },
+      { name: "Candy Wrapper", emoji: "🍬", bin: "garbage" },
+      { name: "Straw", emoji: "🥤", bin: "garbage" }
+    ]
+  },
+  cornwall: {
+    name: "Cornwall",
+    bins: [
+      { id: "blue", label: "Blue Recycling", color: "#3B82F6", desc: "Single-Stream" },
+      { id: "green", label: "Green Bin", color: "#22C55E", desc: "Organics" },
+      { id: "garbage", label: "Garbage", color: "#4B5563", desc: "Waste" }
+    ],
+    items: [
+      { name: "Tin Can", emoji: "🥫", bin: "blue" },
+      { name: "Aluminum Can", emoji: "🥤", bin: "blue" },
+      { name: "Glass Bottle", emoji: "🍾", bin: "blue" },
+      { name: "Plastic Bottle", emoji: "🧴", bin: "blue" },
+      { name: "Milk Carton", emoji: "🥛", bin: "blue" },
+      { name: "Juice Box", emoji: "🧃", bin: "blue" },
+      { name: "Newspaper", emoji: "📰", bin: "blue" },
+      { name: "Cardboard Box", emoji: "📦", bin: "blue" },
+      { name: "Cereal Box", emoji: "🥣", bin: "blue" },
+      { name: "Magazine", emoji: "📖", bin: "blue" },
+      { name: "Junk Mail", emoji: "✉️", bin: "blue" },
+      { name: "Paper Bag", emoji: "🛍️", bin: "blue" },
+      { name: "Plastic Bag", emoji: "🛒", bin: "blue" },
+      { name: "Coffee Cup", emoji: "☕", bin: "blue" },
+      { name: "Egg Carton (paper)", emoji: "🥚", bin: "blue" },
+      { name: "Plastic Tub", emoji: "🫙", bin: "blue" },
+      { name: "Banana Peel", emoji: "🍌", bin: "green" },
+      { name: "Apple Core", emoji: "🍎", bin: "green" },
+      { name: "Coffee Grounds", emoji: "☕", bin: "green" },
+      { name: "Tea Bag", emoji: "🍵", bin: "green" },
+      { name: "Eggshells", emoji: "🥚", bin: "green" },
+      { name: "Leftover Food", emoji: "🍲", bin: "green" },
+      { name: "Diaper", emoji: "🧷", bin: "green" },
+      { name: "Styrofoam Cup", emoji: "🥤", bin: "garbage" },
+      { name: "Chip Bag", emoji: "🍟", bin: "garbage" },
+      { name: "Broken Mug", emoji: "☕", bin: "garbage" },
+      { name: "Candy Wrapper", emoji: "🍬", bin: "garbage" },
+      { name: "Straw", emoji: "🥤", bin: "garbage" },
+      { name: "Dryer Lint", emoji: "🧺", bin: "garbage" },
+      { name: "Pet Waste Bag", emoji: "🐕", bin: "garbage" }
+    ]
+  },
+  belleville: {
+    name: "Belleville",
+    bins: [
+      { id: "blue", label: "Blue Bin", color: "#3B82F6", desc: "Single-Stream" },
+      { id: "green", label: "Green Bin", color: "#22C55E", desc: "Organics" },
+      { id: "garbage", label: "Garbage", color: "#4B5563", desc: "Waste" }
+    ],
+    items: [
+      { name: "Tin Can", emoji: "🥫", bin: "blue" },
+      { name: "Aluminum Can", emoji: "🥤", bin: "blue" },
+      { name: "Glass Bottle", emoji: "🍾", bin: "blue" },
+      { name: "Plastic Bottle", emoji: "🧴", bin: "blue" },
+      { name: "Milk Carton", emoji: "🥛", bin: "blue" },
+      { name: "Juice Box", emoji: "🧃", bin: "blue" },
+      { name: "Newspaper", emoji: "📰", bin: "blue" },
+      { name: "Cardboard Box", emoji: "📦", bin: "blue" },
+      { name: "Cereal Box", emoji: "🥣", bin: "blue" },
+      { name: "Magazine", emoji: "📖", bin: "blue" },
+      { name: "Junk Mail", emoji: "✉️", bin: "blue" },
+      { name: "Paper Bag", emoji: "🛍️", bin: "blue" },
+      { name: "Plastic Bag", emoji: "🛒", bin: "blue" },
+      { name: "Egg Carton (paper)", emoji: "🥚", bin: "blue" },
+      { name: "Plastic Tub", emoji: "🫙", bin: "blue" },
+      { name: "Coffee Cup", emoji: "☕", bin: "green" },
+      { name: "Banana Peel", emoji: "🍌", bin: "green" },
+      { name: "Apple Core", emoji: "🍎", bin: "green" },
+      { name: "Coffee Grounds", emoji: "☕", bin: "green" },
+      { name: "Tea Bag", emoji: "🍵", bin: "green" },
+      { name: "Eggshells", emoji: "🥚", bin: "green" },
+      { name: "Leftover Food", emoji: "🍲", bin: "green" },
+      { name: "Styrofoam Cup", emoji: "🥤", bin: "garbage" },
+      { name: "Chip Bag", emoji: "🍟", bin: "garbage" },
+      { name: "Diaper", emoji: "🧷", bin: "garbage" },
+      { name: "Broken Mug", emoji: "☕", bin: "garbage" },
+      { name: "Candy Wrapper", emoji: "🍬", bin: "garbage" },
+      { name: "Straw", emoji: "🥤", bin: "garbage" },
+      { name: "Dryer Lint", emoji: "🧺", bin: "garbage" },
+      { name: "Pet Waste Bag", emoji: "🐕", bin: "garbage" }
+    ]
+  }
+};
+
+// Dirty/washable items - these can appear as dirty variants
+const WASHABLE_ITEMS = [
+  { name: "Dirty Jar", emoji: "🫙", cleanName: "Glass Jar" },
+  { name: "Dirty Plastic Container", emoji: "🥡", cleanName: "Plastic Container" },
+  { name: "Dirty Yogurt Cup", emoji: "🥛", cleanName: "Yogurt Cup" },
+  { name: "Dirty Tin Can", emoji: "🥫", cleanName: "Tin Can" },
+  { name: "Dirty Sauce Bottle", emoji: "🍶", cleanName: "Sauce Bottle" }
+];
+
+// ==================== GAME STATE ====================
+let gameState = {
+  mode: "regular",
+  city: "kingston",
+  score: 0,
+  level: 1,
+  timer: 60,
+  timerInterval: null,
+  currentItem: null,
+  needsWash: false,
+  washTaps: 0,
+  washRequired: 0,
+  totalItems: 0,
+  correctItems: 0,
+  itemQueue: [],
+  isAnimating: false,
+  gameActive: false
+};
+
+// ==================== SCREENS ====================
+function showScreen(screenId) {
+  document.getElementById("menuScreen").classList.add("hidden");
+  document.getElementById("gameScreen").classList.add("hidden");
+  document.getElementById("frenzyScreen").classList.add("hidden");
+  document.getElementById("gameOverScreen").classList.add("hidden");
+  document.getElementById(screenId).classList.remove("hidden");
+}
+
+// ==================== MODE TABS ====================
+function setMode(mode) {
+  gameState.mode = mode;
+  const tabs = {
+    regular: { el: document.getElementById("tabRegular"), desc: "No timer. Play until your score drops below 0. Level up every 50 points!" },
+    speed:   { el: document.getElementById("tabSpeed"),   desc: "60-second countdown! Sort as many as you can before time runs out." },
+    frenzy:  { el: document.getElementById("tabFrenzy"),  desc: "Items fall from the sky! Swipe direction picks the bin. Tap dirty items to wash! 3 lives." }
+  };
+  const desc = document.getElementById("modeDesc");
+  for (const [key, tab] of Object.entries(tabs)) {
+    tab.el.className = tab.el.className.replace(key === mode ? "tab-inactive" : "tab-active", key === mode ? "tab-active" : "tab-inactive");
+  }
+  desc.textContent = tabs[mode].desc;
+}
+
+// ==================== LEADERBOARD ====================
+function getLeaderboard() {
+  try {
+    return JSON.parse(localStorage.getItem("wasteGameLeaderboard") || "[]");
+  } catch { return []; }
+}
+
+function saveLeaderboard(entries) {
+  entries.sort((a, b) => b.score - a.score);
+  entries = entries.slice(0, 10);
+  localStorage.setItem("wasteGameLeaderboard", JSON.stringify(entries));
+}
+
+function renderMenuLeaderboard() {
+  const entries = getLeaderboard().slice(0, 5);
+  const container = document.getElementById("menuLeaderboard");
+  if (entries.length === 0) {
+    container.innerHTML = '<p class="text-gray-500 text-center py-3">No scores yet. Be the first!</p>';
+    return;
+  }
+  let html = '<table class="w-full text-left"><thead><tr class="text-gray-500 text-xs uppercase"><th class="pb-1 pr-2">#</th><th class="pb-1">Name</th><th class="pb-1">Score</th><th class="pb-1">Mode</th><th class="pb-1">City</th></tr></thead><tbody>';
+  entries.forEach((e, i) => {
+    const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : (i + 1);
+    html += `<tr class="border-t border-white/5"><td class="py-1.5 pr-2">${medal}</td><td class="font-mono font-bold">${escHtml(e.initials)}</td><td class="text-blue-400">${e.score}</td><td class="text-gray-400 capitalize">${e.mode || "-"}</td><td class="text-gray-400">${escHtml(e.city || "-")}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function escHtml(s) {
+  const d = document.createElement("div");
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ==================== START GAME ====================
+function startGame() {
+  if (gameState.mode === "frenzy") { startFrenzy(); return; }
+
+  const city = document.getElementById("citySelect").value;
+  const cityData = CITIES[city];
+
+  gameState = {
+    mode: gameState.mode,
+    city: city,
+    cityData: cityData,
+    score: 0,
+    level: 1,
+    timer: 60,
+    timerInterval: null,
+    currentItem: null,
+    needsWash: false,
+    washTaps: 0,
+    washRequired: 0,
+    totalItems: 0,
+    correctItems: 0,
+    itemQueue: [],
+    isAnimating: false,
+    gameActive: true
+  };
+
+  // Build item queue
+  buildItemQueue();
+
+  // Setup UI
+  showScreen("gameScreen");
+  updateScore();
+  updateLevel();
+
+  // Setup bins
+  renderBins();
+
+  // Timer for speed mode
+  const timerEl = document.getElementById("timerContainer");
+  if (gameState.mode === "speed") {
+    timerEl.classList.remove("hidden");
+    updateTimer();
+    gameState.timerInterval = setInterval(() => {
+      gameState.timer--;
+      updateTimer();
+      if (gameState.timer <= 0) {
+        endGame();
+      }
+    }, 1000);
+  } else {
+    timerEl.classList.add("hidden");
+  }
+
+  // Show first item
+  nextItem();
+}
+
+function buildItemQueue() {
+  const items = [...gameState.cityData.items];
+  // Add some washable items (~20% chance)
+  const washables = WASHABLE_ITEMS.map(w => {
+    // Washable items go to blue/container bin
+    const blueBin = gameState.cityData.bins.find(b => b.id === "blue");
+    return { ...w, bin: "blue", dirty: true };
+  });
+  // Shuffle items, mix in washables
+  const all = [...items, ...items, ...washables, ...washables];
+  gameState.itemQueue = shuffleArray(all);
+}
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// ==================== RENDER BINS ====================
+function renderBins() {
+  const row = document.getElementById("binRow");
+  const bins = gameState.cityData.bins;
+  row.style.gridTemplateColumns = `repeat(${bins.length}, 1fr)`;
+  row.innerHTML = bins.map(b => `
+    <button class="bin-btn rounded-xl py-3 px-2 text-center border-2 border-white/10 flex flex-col items-center gap-1"
+      style="background: ${b.color}22; border-color: ${b.color}66"
+      onclick="selectBin('${b.id}')" id="bin-${b.id}">
+      <div class="w-6 h-6 rounded-full" style="background: ${b.color}"></div>
+      <div class="text-xs font-bold leading-tight">${b.label}</div>
+      <div class="text-[10px] text-gray-400 leading-tight">${b.desc}</div>
+    </button>
+  `).join("");
+}
+
+function setBinsDisabled(disabled) {
+  gameState.cityData.bins.forEach(b => {
+    const btn = document.getElementById(`bin-${b.id}`);
+    if (btn) btn.disabled = disabled;
+  });
+}
+
+// ==================== ITEM DISPLAY ====================
+function nextItem() {
+  if (!gameState.gameActive) return;
+
+  // Refill queue if needed
+  if (gameState.itemQueue.length === 0) {
+    buildItemQueue();
+  }
+
+  const item = gameState.itemQueue.pop();
+  gameState.currentItem = item;
+
+  // Check if dirty
+  if (item.dirty) {
+    gameState.needsWash = true;
+    gameState.washRequired = 3 + Math.floor(Math.random() * 3); // 3-5 taps
+    gameState.washTaps = 0;
+    showDirtyItem(item);
+  } else {
+    gameState.needsWash = false;
+    showCleanItem(item);
+  }
+
+  // Animate slide in
+  const card = document.getElementById("itemCard");
+  card.classList.remove("animate-slideIn");
+  void card.offsetWidth;
+  card.classList.add("animate-slideIn");
+}
+
+function showCleanItem(item) {
+  document.getElementById("itemEmoji").textContent = item.emoji;
+  document.getElementById("itemName").textContent = item.name;
+  document.getElementById("dirtOverlay").classList.add("hidden");
+  document.getElementById("washBadge").classList.add("hidden");
+  document.getElementById("itemCard").onclick = null;
+  document.getElementById("itemCard").style.cursor = "default";
+  setBinsDisabled(false);
+}
+
+function showDirtyItem(item) {
+  document.getElementById("itemEmoji").textContent = item.emoji;
+  document.getElementById("itemName").textContent = item.name;
+  document.getElementById("dirtOverlay").classList.remove("hidden");
+  document.getElementById("dirtOverlay").style.opacity = "1";
+  document.getElementById("washBadge").classList.remove("hidden");
+  document.getElementById("itemCard").style.cursor = "pointer";
+  updateWashProgress();
+  setBinsDisabled(true);
+
+  document.getElementById("itemCard").onclick = handleWashTap;
+}
+
+function updateWashProgress() {
+  const container = document.getElementById("washProgress");
+  let html = "";
+  for (let i = 0; i < gameState.washRequired; i++) {
+    const filled = i < gameState.washTaps;
+    html += `<div class="w-5 h-5 rounded-full border-2 transition-all duration-200 ${filled ? "bg-blue-400 border-blue-400 scale-110" : "bg-transparent border-white/30"}">
+      ${filled ? '<span class="text-[10px]">💧</span>' : ""}
+    </div>`;
+  }
+  container.innerHTML = html;
+}
+
+function handleWashTap(e) {
+  if (!gameState.needsWash || !gameState.gameActive) return;
+
+  gameState.washTaps++;
+  updateWashProgress();
+
+  // Splash effect
+  const rect = document.getElementById("itemCard").getBoundingClientRect();
+  const splash = document.createElement("div");
+  splash.className = "splash-drop animate-splash";
+  splash.style.left = (e.clientX - rect.left - 10) + "px";
+  splash.style.top = (e.clientY - rect.top - 10) + "px";
+  document.getElementById("itemCard").appendChild(splash);
+  setTimeout(() => splash.remove(), 500);
+
+  // Fade dirt progressively
+  const progress = gameState.washTaps / gameState.washRequired;
+  document.getElementById("dirtOverlay").style.opacity = String(1 - progress);
+
+  if (gameState.washTaps >= gameState.washRequired) {
+    // Fully washed
+    gameState.needsWash = false;
+    document.getElementById("dirtOverlay").classList.add("hidden");
+    document.getElementById("washBadge").classList.add("hidden");
+    document.getElementById("itemName").textContent = gameState.currentItem.cleanName || gameState.currentItem.name;
+    document.getElementById("itemCard").onclick = null;
+    document.getElementById("itemCard").style.cursor = "default";
+    setBinsDisabled(false);
+  }
+}
+
+// ==================== BIN SELECTION ====================
+function selectBin(binId) {
+  if (gameState.isAnimating || !gameState.gameActive) return;
+
+  if (gameState.needsWash) {
+    showFeedback(false, "Wash it first! 🧼", "");
+    return;
+  }
+
+  const item = gameState.currentItem;
+  const correct = item.bin === binId;
+
+  gameState.totalItems++;
+  if (correct) {
+    gameState.correctItems++;
+    gameState.score += 10;
+    showFeedback(true, "Correct! +10", "");
+  } else {
+    gameState.score -= 5;
+    const correctBin = gameState.cityData.bins.find(b => b.id === item.bin);
+    showFeedback(false, "Wrong! -5", `${item.cleanName || item.name} goes in ${correctBin ? correctBin.label : item.bin}`);
+  }
+
+  updateScore();
+
+  // Level up check
+  const newLevel = Math.floor(gameState.score / 50) + 1;
+  if (newLevel > gameState.level && newLevel > 0) {
+    gameState.level = newLevel;
+    updateLevel();
+    showLevelUp();
+  }
+
+  // Game over check (score < 0)
+  if (gameState.score < 0) {
+    setTimeout(() => endGame(), 600);
+    return;
+  }
+
+  // Next item after animation
+  gameState.isAnimating = true;
+  setTimeout(() => {
+    gameState.isAnimating = false;
+    nextItem();
+  }, 700);
+}
+
+// ==================== FEEDBACK ====================
+function showFeedback(correct, text, subtext) {
+  const overlay = document.getElementById("feedbackOverlay");
+  const icon = document.getElementById("feedbackIcon");
+  const textEl = document.getElementById("feedbackText");
+  const card = document.getElementById("itemCard");
+
+  overlay.style.background = correct ? "rgba(34,197,94,0.25)" : "rgba(239,68,68,0.25)";
+  icon.textContent = correct ? "✅" : "❌";
+  textEl.innerHTML = `<div>${text}</div>${subtext ? `<div class="text-sm text-gray-300 mt-1">${escHtml(subtext)}</div>` : ""}`;
+
+  overlay.classList.remove("hidden");
+  overlay.classList.remove("animate-fadeFlash");
+  void overlay.offsetWidth;
+  overlay.classList.add("animate-fadeFlash");
+
+  // Card animation
+  card.classList.remove("animate-popCorrect", "animate-shakeWrong", "animate-float");
+  void card.offsetWidth;
+  card.classList.add(correct ? "animate-popCorrect" : "animate-shakeWrong");
+  setTimeout(() => {
+    card.classList.remove("animate-popCorrect", "animate-shakeWrong");
+    card.classList.add("animate-float");
+  }, 500);
+
+  setTimeout(() => overlay.classList.add("hidden"), 800);
+}
+
+function showLevelUp() {
+  const overlay = document.getElementById("levelUpOverlay");
+  overlay.classList.remove("hidden");
+  setTimeout(() => overlay.classList.add("hidden"), 1200);
+}
+
+// ==================== UI UPDATES ====================
+function updateScore() {
+  document.getElementById("scoreDisplay").textContent = gameState.score;
+}
+
+function updateLevel() {
+  const el = document.getElementById("levelDisplay");
+  el.textContent = gameState.level;
+  el.classList.remove("animate-levelUp");
+  void el.offsetWidth;
+  el.classList.add("animate-levelUp");
+}
+
+function updateTimer() {
+  const el = document.getElementById("timerDisplay");
+  el.textContent = gameState.timer;
+  if (gameState.timer <= 10) {
+    el.classList.add("text-red-400", "animate-pulse-timer");
+  } else {
+    el.classList.remove("text-red-400", "animate-pulse-timer");
+  }
+}
+
+// ==================== GAME END ====================
+function endGame() {
+  gameState.gameActive = false;
+  if (gameState.timerInterval) {
+    clearInterval(gameState.timerInterval);
+    gameState.timerInterval = null;
+  }
+
+  const accuracy = gameState.totalItems > 0 ? Math.round((gameState.correctItems / gameState.totalItems) * 100) : 0;
+
+  document.getElementById("finalScore").textContent = Math.max(0, gameState.score);
+  document.getElementById("finalItems").textContent = gameState.totalItems;
+  document.getElementById("finalAccuracy").textContent = accuracy + "%";
+  document.getElementById("initialsInput").value = "";
+  document.getElementById("saveBtn").disabled = false;
+  document.getElementById("saveBtn").textContent = "Save Score";
+
+  showScreen("gameOverScreen");
+}
+
+function quitGame() {
+  if (gameState.gameActive && gameState.score > 0) {
+    if (!confirm("Quit game? Your score won't be saved.")) return;
+  }
+  gameState.gameActive = false;
+  if (gameState.timerInterval) {
+    clearInterval(gameState.timerInterval);
+    gameState.timerInterval = null;
+  }
+  backToMenu();
+}
+
+// ==================== SAVE SCORE ====================
+function saveScore() {
+  const input = document.getElementById("initialsInput");
+  let initials = input.value.toUpperCase().replace(/[^A-Z]/g, "");
+  if (initials.length === 0) {
+    input.focus();
+    input.classList.add("border-red-500");
+    setTimeout(() => input.classList.remove("border-red-500"), 1000);
+    return;
+  }
+  initials = initials.padEnd(3, "A").substring(0, 3);
+
+  const entries = getLeaderboard();
+  entries.push({
+    initials: initials,
+    score: Math.max(0, gameState.score),
+    mode: gameState.mode,
+    city: CITIES[gameState.city].name,
+    date: new Date().toISOString().split("T")[0]
+  });
+  saveLeaderboard(entries);
+
+  document.getElementById("saveBtn").textContent = "Saved!";
+  document.getElementById("saveBtn").disabled = true;
+}
+
+// ==================== BACK TO MENU ====================
+function backToMenu() {
+  showScreen("menuScreen");
+  renderMenuLeaderboard();
+}
+
+// ==================== FRENZY MODE ====================
+const frenzyState = {
+  active: false,
+  lives: 3,
+  score: 0,
+  level: 1,
+  items: [],
+  nextItemId: 0,
+  animFrameId: null,
+  spawnTimerId: null,
+  bins: [],
+  cityItems: [],
+  city: "",
+  swipeTarget: null,
+  swipeStartX: 0,
+  swipeStartY: 0,
+  spawnInterval: 2500,
+  fallSpeed: 1.0,
+  maxConcurrent: 2,
+  totalItems: 0,
+  correctItems: 0,
+  lastTimestamp: 0
+};
+
+const FRENZY_LEVELS = [
+  null, // index 0 unused
+  { spawnInterval: 2500, fallSpeed: 1.0, maxConcurrent: 2 },
+  { spawnInterval: 2300, fallSpeed: 1.3, maxConcurrent: 2 },
+  { spawnInterval: 2100, fallSpeed: 1.6, maxConcurrent: 3 },
+  { spawnInterval: 1900, fallSpeed: 1.9, maxConcurrent: 3 },
+  { spawnInterval: 1700, fallSpeed: 2.2, maxConcurrent: 4 }
+];
+
+function getFrenzyParams(level) {
+  if (level <= 5) return FRENZY_LEVELS[level];
+  return {
+    spawnInterval: Math.max(800, 1700 - (level - 5) * 200),
+    fallSpeed: 2.2 + (level - 5) * 0.3,
+    maxConcurrent: Math.min(6, 4 + Math.floor((level - 5) / 2))
+  };
+}
+
+function startFrenzy() {
+  const city = document.getElementById("citySelect").value;
+  const cityData = CITIES[city];
+  const params = getFrenzyParams(1);
+
+  // Build item pool: regular items + washable dirty items (~15%)
+  const cleanItems = [...cityData.items];
+  const dirtyItems = WASHABLE_ITEMS.map(w => ({ ...w, bin: "blue", dirty: true }));
+  const pool = [...cleanItems, ...cleanItems, ...cleanItems, ...dirtyItems];
+
+  Object.assign(frenzyState, {
+    active: true,
+    lives: 3,
+    score: 0,
+    level: 1,
+    items: [],
+    nextItemId: 0,
+    animFrameId: null,
+    spawnTimerId: null,
+    bins: cityData.bins,
+    cityItems: pool,
+    city: city,
+    swipeTarget: null,
+    swipeStartX: 0,
+    swipeStartY: 0,
+    spawnInterval: params.spawnInterval,
+    fallSpeed: params.fallSpeed,
+    maxConcurrent: params.maxConcurrent,
+    totalItems: 0,
+    correctItems: 0,
+    lastTimestamp: 0
+  });
+
+  // Also set gameState city for score saving
+  gameState.city = city;
+  gameState.mode = "frenzy";
+
+  showScreen("frenzyScreen");
+  renderFrenzyBins();
+  renderFrenzyZones();
+  renderFrenzySwipeLegend();
+  updateFrenzyUI();
+
+  // Attach pointer listeners
+  const area = document.getElementById("frenzyPlayArea");
+  area.addEventListener("pointerdown", frenzyPointerDown);
+  area.addEventListener("pointermove", frenzyPointerMove);
+  area.addEventListener("pointerup", frenzyPointerUp);
+  area.addEventListener("pointercancel", frenzyPointerCancel);
+
+  // Start loop and spawning
+  frenzyState.lastTimestamp = performance.now();
+  frenzyState.animFrameId = requestAnimationFrame(frenzyGameLoop);
+  scheduleFrenzySpawn();
+  // Spawn first item immediately
+  spawnFrenzyItem();
+}
+
+function renderFrenzyBins() {
+  const container = document.getElementById("frenzyBins");
+  container.innerHTML = frenzyState.bins.map(b =>
+    `<div class="frenzy-bin-label">
+      <div class="w-4 h-4 rounded-full" style="background:${b.color}"></div>
+      <span class="text-gray-300">${b.label}</span>
+    </div>`
+  ).join("");
+}
+
+function renderFrenzyZones() {
+  const container = document.getElementById("frenzyZones");
+  container.innerHTML = frenzyState.bins.map(() =>
+    '<div class="frenzy-zone-divider"></div>'
+  ).join("");
+}
+
+function renderFrenzySwipeLegend() {
+  const n = frenzyState.bins.length;
+  const arrows = n === 3 ? ["⬅️","⬇️","➡️"] : ["⬅️","↙️","↘️","➡️"];
+  const container = document.getElementById("frenzySwipeLegend");
+  container.innerHTML = frenzyState.bins.map((b, i) =>
+    `<div class="flex items-center gap-1">
+      <span>${arrows[i]}</span>
+      <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${b.color}"></span>
+      <span>${b.label}</span>
+    </div>`
+  ).join("");
+}
+
+function frenzyGameLoop(timestamp) {
+  if (!frenzyState.active) return;
+
+  const delta = (timestamp - frenzyState.lastTimestamp) / 16.667; // normalize to ~60fps
+  frenzyState.lastTimestamp = timestamp;
+
+  const area = document.getElementById("frenzyPlayArea");
+  const areaHeight = area.offsetHeight;
+
+  // Move each item downward
+  for (let i = frenzyState.items.length - 1; i >= 0; i--) {
+    const item = frenzyState.items[i];
+    if (item.swiped) continue;
+
+    item.y += frenzyState.fallSpeed * delta;
+    item.el.style.top = item.y + "px";
+
+    // Check if hit bottom
+    if (item.y + 80 >= areaHeight) {
+      handleFrenzyMiss(item);
+    }
+  }
+
+  frenzyState.animFrameId = requestAnimationFrame(frenzyGameLoop);
+}
+
+function spawnFrenzyItem() {
+  if (!frenzyState.active) return;
+
+  // Don't exceed max concurrent (only count active non-swiped items)
+  const activeCount = frenzyState.items.filter(i => !i.swiped).length;
+  if (activeCount >= frenzyState.maxConcurrent) return;
+
+  const area = document.getElementById("frenzyPlayArea");
+  const areaWidth = area.offsetWidth;
+  const itemData = frenzyState.cityItems[Math.floor(Math.random() * frenzyState.cityItems.length)];
+  const id = frenzyState.nextItemId++;
+  const x = Math.random() * (areaWidth - 72);
+  const isDirty = !!itemData.dirty;
+
+  const el = document.createElement("div");
+  el.className = "frenzy-item" + (isDirty ? " dirty" : "");
+  el.dataset.frenzyId = id;
+  el.innerHTML = `<span class="fi-emoji">${itemData.emoji}</span><span class="fi-name">${escHtml(itemData.name)}</span>`
+    + (isDirty ? '<div class="fi-dirt"></div><span class="fi-wash">TAP TO WASH</span>' : '');
+  el.style.left = x + "px";
+  el.style.top = "-80px";
+
+  area.appendChild(el);
+
+  frenzyState.items.push({
+    id, el, x, y: -80,
+    data: itemData,
+    swiped: false,
+    dirty: isDirty,
+    washTaps: 0,
+    washRequired: isDirty ? 2 : 0
+  });
+}
+
+function scheduleFrenzySpawn() {
+  if (!frenzyState.active) return;
+  frenzyState.spawnTimerId = setTimeout(() => {
+    spawnFrenzyItem();
+    scheduleFrenzySpawn();
+  }, frenzyState.spawnInterval);
+}
+
+function frenzyPointerDown(e) {
+  if (!frenzyState.active) return;
+  const target = e.target.closest(".frenzy-item");
+  if (!target || target.classList.contains("swiped")) return;
+
+  const id = parseInt(target.dataset.frenzyId);
+  const item = frenzyState.items.find(i => i.id === id);
+  if (!item) return;
+
+  // If dirty, handle wash tap instead of swipe
+  if (item.dirty) {
+    handleFrenzyWashTap(item);
+    return;
+  }
+
+  frenzyState.swipeTarget = item;
+  frenzyState.swipeStartX = e.clientX;
+  frenzyState.swipeStartY = e.clientY;
+  target.setPointerCapture(e.pointerId);
+  target.style.cursor = "grabbing";
+}
+
+function frenzyPointerMove(e) {
+  // Visual feedback during drag (optional: slight offset)
+}
+
+function frenzyPointerUp(e) {
+  if (!frenzyState.active || !frenzyState.swipeTarget) return;
+
+  const item = frenzyState.swipeTarget;
+  frenzyState.swipeTarget = null;
+
+  if (item.swiped) return;
+
+  const endX = e.clientX;
+  const endY = e.clientY;
+  const dx = endX - frenzyState.swipeStartX;
+  const dy = endY - frenzyState.swipeStartY;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  // Require minimum swipe distance
+  if (dist < 20) {
+    item.el.style.cursor = "grab";
+    return;
+  }
+
+  // Directional swiping: use swipe angle to determine bin
+  // atan2(dx, dy) gives angle from "straight down" — left is negative, right is positive
+  const angle = Math.atan2(dx, Math.abs(dy));
+  // Map from [-PI/2, PI/2] to [0, 1]
+  const normalized = (angle + Math.PI / 2) / Math.PI;
+  const n = frenzyState.bins.length;
+  const binIndex = Math.min(n - 1, Math.max(0, Math.floor(normalized * n)));
+
+  const area = document.getElementById("frenzyPlayArea");
+  const areaRect = area.getBoundingClientRect();
+  resolveFrenzySwipe(item, binIndex, areaRect);
+}
+
+function handleFrenzyWashTap(item) {
+  item.washTaps++;
+  // Splash effect on the item
+  item.el.classList.add("animate-popCorrect");
+  setTimeout(() => item.el.classList.remove("animate-popCorrect"), 400);
+
+  if (item.washTaps >= item.washRequired) {
+    // Fully washed — remove dirt, update name, allow swiping
+    item.dirty = false;
+    item.el.classList.remove("dirty");
+    const dirtEl = item.el.querySelector(".fi-dirt");
+    const washEl = item.el.querySelector(".fi-wash");
+    if (dirtEl) dirtEl.remove();
+    if (washEl) washEl.remove();
+    const nameEl = item.el.querySelector(".fi-name");
+    if (nameEl) nameEl.textContent = item.data.cleanName || item.data.name;
+  } else {
+    // Fade dirt partially
+    const dirtEl = item.el.querySelector(".fi-dirt");
+    if (dirtEl) dirtEl.style.opacity = String(1 - item.washTaps / item.washRequired);
+  }
+}
+
+function frenzyPointerCancel(e) {
+  if (frenzyState.swipeTarget) {
+    frenzyState.swipeTarget.el.style.cursor = "grab";
+    frenzyState.swipeTarget = null;
+  }
+}
+
+function resolveFrenzySwipe(item, binIndex, areaRect) {
+  // Block swiping dirty items
+  if (item.dirty) return;
+
+  const targetBin = frenzyState.bins[binIndex];
+  const correct = item.data.bin === targetBin.id;
+
+  item.swiped = true;
+  frenzyState.totalItems++;
+
+  // Calculate target position (center of bin column, bottom of area)
+  const colWidth = areaRect.width / frenzyState.bins.length;
+  const targetX = binIndex * colWidth + colWidth / 2 - 36;
+  const targetY = areaRect.height - 40;
+
+  // Animate item flying to bin
+  item.el.classList.add("swiped");
+  item.el.style.transform = `translate(${targetX - item.x}px, ${targetY - item.y}px) scale(0.5)`;
+
+  if (correct) {
+    frenzyState.correctItems++;
+    frenzyState.score += 10;
+    showFrenzyFeedback(true, "+10");
+    setTimeout(() => removeItemEl(item), 350);
+  } else {
+    frenzyState.score -= 5;
+    const correctBin = frenzyState.bins.find(b => b.id === item.data.bin);
+    showFrenzyFeedback(false, "-5", correctBin ? correctBin.label : "");
+    // Shake the bin label
+    const binLabels = document.getElementById("frenzyBins").children;
+    if (binLabels[binIndex]) {
+      binLabels[binIndex].classList.add("animate-shakeWrong");
+      setTimeout(() => binLabels[binIndex].classList.remove("animate-shakeWrong"), 400);
+    }
+    setTimeout(() => removeItemEl(item), 350);
+  }
+
+  updateFrenzyUI();
+  checkFrenzyLevelUp();
+  checkFrenzyGameOver();
+}
+
+function handleFrenzyMiss(item) {
+  if (item.swiped) return;
+  item.swiped = true;
+  frenzyState.totalItems++;
+  frenzyState.lives--;
+  frenzyState.score -= 5;
+
+  // Miss animation
+  item.el.style.animation = "frenzyMiss 0.4s ease-out forwards";
+  item.el.style.pointerEvents = "none";
+  setTimeout(() => removeItemEl(item), 400);
+
+  // Heart shake
+  const livesEl = document.getElementById("frenzyLives");
+  livesEl.classList.add("frenzy-heart-lost");
+  setTimeout(() => livesEl.classList.remove("frenzy-heart-lost"), 400);
+
+  showFrenzyFeedback(false, "Missed! -5");
+  updateFrenzyUI();
+  checkFrenzyGameOver();
+}
+
+function removeItemEl(item) {
+  if (item.el && item.el.parentNode) {
+    item.el.parentNode.removeChild(item.el);
+  }
+  const idx = frenzyState.items.indexOf(item);
+  if (idx !== -1) frenzyState.items.splice(idx, 1);
+}
+
+function showFrenzyFeedback(correct, text, subtext) {
+  const overlay = document.getElementById("frenzyFeedback");
+  const icon = document.getElementById("frenzyFeedbackIcon");
+  const textEl = document.getElementById("frenzyFeedbackText");
+
+  overlay.style.background = correct ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)";
+  icon.textContent = correct ? "✅" : "❌";
+  textEl.innerHTML = `<div>${escHtml(text)}</div>${subtext ? `<div class="text-sm text-gray-300 mt-1">${escHtml(subtext)}</div>` : ""}`;
+
+  overlay.classList.remove("hidden");
+  overlay.classList.remove("animate-fadeFlash");
+  void overlay.offsetWidth;
+  overlay.classList.add("animate-fadeFlash");
+  setTimeout(() => overlay.classList.add("hidden"), 800);
+}
+
+function updateFrenzyUI() {
+  document.getElementById("frenzyScore").textContent = frenzyState.score;
+  document.getElementById("frenzyLevel").textContent = frenzyState.level;
+  const hearts = "❤️".repeat(Math.max(0, frenzyState.lives)) + "🖤".repeat(Math.max(0, 3 - frenzyState.lives));
+  document.getElementById("frenzyLives").textContent = hearts;
+}
+
+function checkFrenzyLevelUp() {
+  const newLevel = Math.floor(frenzyState.score / 50) + 1;
+  if (newLevel > frenzyState.level && newLevel > 0) {
+    frenzyState.level = newLevel;
+    const params = getFrenzyParams(frenzyState.level);
+    frenzyState.spawnInterval = params.spawnInterval;
+    frenzyState.fallSpeed = params.fallSpeed;
+    frenzyState.maxConcurrent = params.maxConcurrent;
+
+    // Animate level display
+    const el = document.getElementById("frenzyLevel");
+    el.classList.remove("animate-levelUp");
+    void el.offsetWidth;
+    el.classList.add("animate-levelUp");
+
+    // Show level up overlay
+    const overlay = document.getElementById("frenzyLevelUp");
+    overlay.classList.remove("hidden");
+    setTimeout(() => overlay.classList.add("hidden"), 1200);
+
+    updateFrenzyUI();
+  }
+}
+
+function checkFrenzyGameOver() {
+  if (frenzyState.lives <= 0 || frenzyState.score < 0) {
+    setTimeout(() => endFrenzy(), 400);
+  }
+}
+
+function endFrenzy() {
+  frenzyState.active = false;
+  if (frenzyState.animFrameId) {
+    cancelAnimationFrame(frenzyState.animFrameId);
+    frenzyState.animFrameId = null;
+  }
+  if (frenzyState.spawnTimerId) {
+    clearTimeout(frenzyState.spawnTimerId);
+    frenzyState.spawnTimerId = null;
+  }
+
+  // Remove pointer listeners
+  const area = document.getElementById("frenzyPlayArea");
+  area.removeEventListener("pointerdown", frenzyPointerDown);
+  area.removeEventListener("pointermove", frenzyPointerMove);
+  area.removeEventListener("pointerup", frenzyPointerUp);
+  area.removeEventListener("pointercancel", frenzyPointerCancel);
+
+  // Clean up item DOM elements
+  frenzyState.items.forEach(item => {
+    if (item.el && item.el.parentNode) item.el.parentNode.removeChild(item.el);
+  });
+  frenzyState.items = [];
+
+  // Populate game over screen (reuse existing)
+  const accuracy = frenzyState.totalItems > 0 ? Math.round((frenzyState.correctItems / frenzyState.totalItems) * 100) : 0;
+  gameState.score = frenzyState.score;
+  gameState.totalItems = frenzyState.totalItems;
+  gameState.correctItems = frenzyState.correctItems;
+
+  document.getElementById("finalScore").textContent = Math.max(0, frenzyState.score);
+  document.getElementById("finalItems").textContent = frenzyState.totalItems;
+  document.getElementById("finalAccuracy").textContent = accuracy + "%";
+  document.getElementById("initialsInput").value = "";
+  document.getElementById("saveBtn").disabled = false;
+  document.getElementById("saveBtn").textContent = "Save Score";
+
+  showScreen("gameOverScreen");
+}
+
+function quitFrenzy() {
+  if (frenzyState.active && frenzyState.score > 0) {
+    if (!confirm("Quit game? Your score won't be saved.")) return;
+  }
+  frenzyState.active = false;
+  if (frenzyState.animFrameId) {
+    cancelAnimationFrame(frenzyState.animFrameId);
+    frenzyState.animFrameId = null;
+  }
+  if (frenzyState.spawnTimerId) {
+    clearTimeout(frenzyState.spawnTimerId);
+    frenzyState.spawnTimerId = null;
+  }
+  const area = document.getElementById("frenzyPlayArea");
+  area.removeEventListener("pointerdown", frenzyPointerDown);
+  area.removeEventListener("pointermove", frenzyPointerMove);
+  area.removeEventListener("pointerup", frenzyPointerUp);
+  area.removeEventListener("pointercancel", frenzyPointerCancel);
+  frenzyState.items.forEach(item => {
+    if (item.el && item.el.parentNode) item.el.parentNode.removeChild(item.el);
+  });
+  frenzyState.items = [];
+  backToMenu();
+}
+
+// ==================== INIT ====================
+document.getElementById("initialsInput").addEventListener("input", function() {
+  this.value = this.value.toUpperCase().replace(/[^A-Z]/g, "").substring(0, 3);
+});
+
+renderMenuLeaderboard();
+</script>
+</body>
+</html>
